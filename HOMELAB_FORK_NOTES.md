@@ -314,6 +314,12 @@ feature locks an episode's tags the first time you tag it. So:
 tag the show only if you want every episode in that tag; for
 "just the Christmas episodes," tag the episodes.
 
+The same server code also copies a show's (or season's) parental
+rating onto its episodes on every save: `CustomRating` always,
+`OfficialRating` unless the episode has that field locked. The
+built-in metadata editor does the same. Tagging a show or season
+therefore resets episode ratings to the show's.
+
 **Who sees the button.** Only users who can edit metadata
 (admins), and only on taggable types (series, season, episode,
 movie, collection, music video, video). Jellyfin rejects tag
