@@ -26,6 +26,10 @@ describe('HOMELAB TAGS — add/remove', () => {
         expect(addTag(['sitcom'], ' Christmas ')).toEqual(['sitcom', 'Christmas']);
     });
 
+    it('keeps an existing tag’s exact spelling', () => {
+        expect(addTag([], 'Christmas  Special')).toEqual(['Christmas  Special']);
+    });
+
     it('ignores blank names', () => {
         expect(addTag(['a'], '   ')).toEqual(['a']);
     });

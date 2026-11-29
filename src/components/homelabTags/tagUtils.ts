@@ -39,7 +39,9 @@ export function hasTag(tags: readonly string[], tag: string): boolean {
 }
 
 export function addTag(tags: readonly string[], tag: string): string[] {
-    const name = normalizeTag(tag);
+    // Only trim: an existing tag must be saved with its exact spelling,
+    // or the server would see it as a different tag.
+    const name = tag.trim();
     if (!name || hasTag(tags, name)) {
         return [...tags];
     }
