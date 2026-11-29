@@ -227,7 +227,8 @@ export function show(options: TagPickerOptions): Promise<string[]> {
 
     input.addEventListener('input', render);
     input.addEventListener('keydown', e => {
-        if (e.key === 'Enter') {
+        // isComposing: Enter that confirms an IME candidate is not a submit.
+        if (e.key === 'Enter' && !e.isComposing) {
             e.preventDefault();
             createFromQuery();
         }
