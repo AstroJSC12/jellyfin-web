@@ -1,0 +1,93 @@
+// =====BEGIN HOMELAB TAGS=====
+.homelabTagPicker {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    border: none;
+    border-radius: 0.3em !important;
+    overflow: hidden;
+}
+
+.homelabTagPicker-header {
+    padding: 0.8em 1em 0.2em;
+    flex-shrink: 0;
+}
+
+.homelabTagPicker-title {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+    margin: 0;
+    font-size: 1.1em;
+    font-weight: 500;
+}
+
+.homelabTagPicker-subtitle {
+    margin-top: 0.2em;
+    font-size: 0.9em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.homelabTagPicker-search {
+    padding: 0.4em 1em 0.6em;
+    flex-shrink: 0;
+
+    // emby-input always adds a floating label; there is no label here.
+    .inputLabel {
+        display: none;
+    }
+}
+
+.homelabTagPicker-list {
+    flex-grow: 1;
+    min-height: 6em;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+}
+
+.homelabTagRow {
+    width: 100%;
+    margin: 0;
+    padding: 0.15em 0.6em !important;
+    border-radius: 0;
+    box-shadow: none;
+    font-weight: inherit;
+    text-align: start;
+}
+
+.homelabTagRowIcon {
+    font-size: 1.4em !important;
+    padding: 0.2em !important;
+}
+
+.homelabTagRow-selected .homelabTagRowIcon,
+.homelabTagCreate .homelabTagRowIcon {
+    color: var(--jf-palette-primary-main, #00a4dc);
+}
+
+.homelabTagRowText {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.homelabTagPicker-note {
+    padding: 0.8em 1em;
+    font-size: 0.9em;
+}
+
+.homelabTagPicker-footer {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0.5em 1em 0.8em;
+    flex-shrink: 0;
+
+    .button-submit {
+        margin: 0;
+        min-width: 6em;
+    }
+}
+// =====END HOMELAB TAGS=====
