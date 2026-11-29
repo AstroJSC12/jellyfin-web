@@ -1,0 +1,282 @@
+// =====BEGIN HOMELAB TAGS=====
+// The tags dropdown opened by the tag button (emby-tagbutton) beside the
+// favorite heart. Lets you search existing tags, tick/untick them on the
+// item, and create a new one. Every tick saves to the Jellyfin server
+// right away (see tagApi.ts).
+import type { Api } from '@jellyfin/sdk';
+import escapeHtml from 'escape-html';
+
+import dialogHelper from 'components/dialogHelper/dialogHelper';
+import layoutManager from 'components/layoutManager';
+import toast from 'components/toast/toast';
+import globalize from 'lib/globalize';
+import dom from 'utils/dom';
+
+import { fetchAllTags, fetchItemTags, setItemTag } from './tagApi';
+import { MAX_VISIBLE_TAGS, canCreateTag, filterTags, findTag, hasTag, mergeTags, normalizeTag, removeTag } from './tagUtils';
+
+import 'elements/emby-button/emby-button';
+import 'elements/emby-input/emby-input';
+import 'components/listview/listview.scss';
+import 'material-design-icons-iconfont';
+import './tagPicker.scss';
+
+// English-only on purpose: adding keys to src/strings/*.json would put
+// fork changes in upstream files that cannot carry marker comments.
+const STRINGS = {
+    search: 'Search or create a tag',
+    create: (name: string) => `Create tag “${name}”`,
+    empty: 'No tags yet. Type a name to create one.',
+    noMatch: 'No matching tags.',
+    more: (count: number) => `${count} more — keep typing to narrow the list.`,
+    loading: 'Loading tags…',
+    saveFailed: 'Could not save the tag. Please try again.',
+    loadFailed: 'Could not load the tag list.'
+};
+
+export interface TagPickerOptions {
+    api: Api;
+    userId: string;
+    itemId: string;
+    itemName?: string | null;
+    itemTags?: string[] | null;
+    positionTo?: Element | null;
+    onChange?: (tags: string[]) => void;
+}
+
+function positionDialog(dlg: HTMLElement, anchor: Element | null | undefined) {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 10;
+    const width = Math.min(360, vw - margin * 2);
+
+    dlg.style.position = 'fixed';
+    dlg.style.margin = '0';
+    dlg.style.width = `${width}px`;
+
+    // Phones (and the iOS PWA): a centered sheet near the top, so the
+    // on-screen keyboard does not cover the list.
+    if (!anchor || layoutManager.tv || vw < 600) {
+        const top = Math.max(margin, Math.round(vh * 0.08));
+        dlg.style.left = `${Math.round((vw - width) / 2)}px`;
+        dlg.style.top = `${top}px`;
+        dlg.style.maxHeight = `${vh - top - margin}px`;
+        return;
+    }
+
+    // Wider screens: a dropdown under the button (or above it when the
+    // button is near the bottom of the window).
+    const box = anchor.getBoundingClientRect();
+    const left = Math.min(Math.max(margin, box.left + box.width / 2 - width / 2), vw - width - margin);
+    const spaceBelow = vh - box.bottom - margin;
+    const spaceAbove = box.top - margin;
+    dlg.style.left = `${Math.round(left)}px`;
+
+    if (spaceBelow >= 320 || spaceBelow >= spaceAbove) {
+        dlg.style.top = `${Math.round(box.bottom + 6)}px`;
+        dlg.style.maxHeight = `${Math.round(Math.min(spaceBelow - 6, 520))}px`;
+    } else {
+        dlg.style.top = 'auto';
+        dlg.style.bottom = `${Math.round(vh - box.top + 6)}px`;
+        dlg.style.maxHeight = `${Math.round(Math.min(spaceAbove - 6, 520))}px`;
+    }
+}
+
+function getRowHtml(tag: string, selected: boolean) {
+    const icon = selected ? 'check_box' : 'check_box_outline_blank';
+    return `<button is="emby-button" type="button" class="listItem listItem-button homelabTagRow${selected ? ' homelabTagRow-selected' : ''}" data-tag="${escapeHtml(tag)}" aria-pressed="${selected}">`
+        + `<span class="material-icons listItemIcon listItemIcon-transparent homelabTagRowIcon ${icon}" aria-hidden="true"></span>`
+        + `<div class="listItemBody"><div class="listItemBodyText homelabTagRowText">${escapeHtml(tag)}</div></div>`
+        + '</button>';
+}
+
+function getCreateRowHtml(name: string) {
+    return `<button is="emby-button" type="button" class="listItem listItem-button homelabTagRow homelabTagCreate" data-create="${escapeHtml(name)}">`
+        + '<span class="material-icons listItemIcon listItemIcon-transparent homelabTagRowIcon add" aria-hidden="true"></span>'
+        + `<div class="listItemBody"><div class="listItemBodyText homelabTagRowText">${escapeHtml(STRINGS.create(name))}</div></div>`
+        + '</button>';
+}
+
+export function show(options: TagPickerOptions): Promise<string[]> {
+    const { api, userId, itemId } = options;
+
+    let itemTags: string[] = [...(options.itemTags || [])];
+    let allTags: string[] = [];
+    let loaded = false;
+    let pendingSaves = 0;
+
+    const dlg = dialogHelper.createDialog({
+        removeOnClose: true,
+        modal: false,
+        autoFocus: false,
+        scrollY: false,
+        entryAnimationDuration: 140,
+        exitAnimationDuration: 100
+    });
+    dlg.classList.add('homelabTagPicker');
+
+    dlg.innerHTML = '<div class="homelabTagPicker-header">'
+        + `<h3 class="homelabTagPicker-title"><span class="material-icons local_offer" aria-hidden="true"></span>${escapeHtml(globalize.translate('Tags'))}</h3>`
+        + (options.itemName ? `<div class="homelabTagPicker-subtitle secondary">${escapeHtml(options.itemName)}</div>` : '')
+        + '</div>'
+        + '<div class="homelabTagPicker-search">'
+        + `<input is="emby-input" type="text" class="homelabTagPicker-input" label="" placeholder="${escapeHtml(STRINGS.search)}" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="${escapeHtml(STRINGS.search)}" />`
+        + '</div>'
+        + '<div class="homelabTagPicker-list scrollY"></div>'
+        + '<div class="homelabTagPicker-footer">'
+        + `<button is="emby-button" type="button" class="raised button-submit homelabTagPicker-done"><span>${escapeHtml(globalize.translate('ButtonOk'))}</span></button>`
+        + '</div>';
+
+    const input = dlg.querySelector('.homelabTagPicker-input') as HTMLInputElement;
+    const list = dlg.querySelector('.homelabTagPicker-list') as HTMLElement;
+
+    function render() {
+        const query = input.value;
+        let html = '';
+
+        if (canCreateTag(allTags, itemTags, query)) {
+            html += getCreateRowHtml(normalizeTag(query));
+        }
+
+        const rows = filterTags(allTags, itemTags, query);
+        for (const tag of rows.slice(0, MAX_VISIBLE_TAGS)) {
+            html += getRowHtml(tag, hasTag(itemTags, tag));
+        }
+
+        if (rows.length > MAX_VISIBLE_TAGS) {
+            html += `<div class="homelabTagPicker-note secondary">${escapeHtml(STRINGS.more(rows.length - MAX_VISIBLE_TAGS))}</div>`;
+        } else if (!html) {
+            let note = STRINGS.noMatch;
+            if (!loaded) {
+                note = STRINGS.loading;
+            } else if (!allTags.length) {
+                note = STRINGS.empty;
+            }
+            html = `<div class="homelabTagPicker-note secondary">${escapeHtml(note)}</div>`;
+        }
+
+        list.innerHTML = html;
+    }
+
+    function save(tag: string, add: boolean) {
+        itemTags = add ? mergeTags(itemTags, [tag]) : removeTag(itemTags, tag);
+        if (add) {
+            allTags = mergeTags(allTags, [tag]);
+        }
+        render();
+        pendingSaves++;
+
+        setItemTag(api, userId, itemId, tag, add)
+            .then(tags => {
+                pendingSaves--;
+                // Later taps may still be in flight; keep the optimistic
+                // list until the last save lands.
+                if (!pendingSaves) {
+                    itemTags = tags;
+                    render();
+                }
+                options.onChange?.(tags);
+            })
+            .catch(err => {
+                pendingSaves--;
+                console.error('[HomelabTags] failed to save tag', err);
+                toast(STRINGS.saveFailed);
+                return fetchItemTags(api, userId, itemId).then(tags => {
+                    itemTags = tags;
+                    render();
+                    options.onChange?.(tags);
+                });
+            })
+            .catch(err => console.error('[HomelabTags] failed to reload item tags', err));
+    }
+
+    function createFromQuery() {
+        const name = normalizeTag(input.value);
+        if (!name) {
+            return;
+        }
+        // Reuse an existing tag's spelling ("christmas" → "Christmas").
+        const existing = findTag(allTags, name) || findTag(itemTags, name);
+        input.value = '';
+        if (existing) {
+            if (!hasTag(itemTags, existing)) {
+                save(existing, true);
+            } else {
+                render();
+            }
+        } else {
+            save(name, true);
+        }
+    }
+
+    list.addEventListener('click', e => {
+        const row = dom.parentWithClass(e.target as HTMLElement, 'homelabTagRow');
+        if (!row) {
+            return;
+        }
+        const createName = row.getAttribute('data-create');
+        if (createName != null) {
+            createFromQuery();
+            return;
+        }
+        const tag = row.getAttribute('data-tag');
+        if (tag != null) {
+            save(tag, !hasTag(itemTags, tag));
+        }
+    });
+
+    input.addEventListener('input', render);
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            createFromQuery();
+        }
+    });
+
+    dlg.querySelector('.homelabTagPicker-done')?.addEventListener('click', () => {
+        dialogHelper.close(dlg);
+    });
+
+    render();
+
+    // The button's copy of the item's tags can be stale (or missing, on
+    // episode rows), so always ask the server what the item has now.
+    const itemTagsLoad = fetchItemTags(api, userId, itemId)
+        .then(tags => {
+            if (!pendingSaves) {
+                itemTags = tags;
+            }
+        });
+
+    Promise.all([fetchAllTags(api, userId), itemTagsLoad])
+        .then(([tags]) => {
+            allTags = tags;
+        })
+        .catch(err => {
+            console.error('[HomelabTags] failed to load tags', err);
+            toast(STRINGS.loadFailed);
+        })
+        .finally(() => {
+            loaded = true;
+            render();
+        });
+
+    return new Promise(resolve => {
+        dlg.addEventListener('close', () => resolve(itemTags));
+
+        dialogHelper.open(dlg).catch(e => {
+            console.warn('[HomelabTags] dialog open error', e);
+        });
+
+        positionDialog(dlg, options.positionTo);
+
+        if (!layoutManager.mobile && !layoutManager.tv) {
+            input.focus();
+        }
+    });
+}
+
+export default {
+    show
+};
+// =====END HOMELAB TAGS=====

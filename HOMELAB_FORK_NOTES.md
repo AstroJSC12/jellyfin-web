@@ -278,6 +278,63 @@ a stable upstream SDK method (used by upstream's
 ever changes how external-player playback is reported back to
 the server, drop our marker block and use theirs.
 
+## Feature: Tags dropdown beside the heart (2026-11-29)
+
+**What it does.** Show and episode pages get a tag button
+(the `local_offer` icon) right after the favorite heart. Episode
+rows on a season page get one too. Tapping it opens a small
+dropdown: a search box, a checkbox per existing tag, and a
+"Create tag …" row when what you typed is new. Each tick or
+untick saves straight away; OK just closes the dropdown.
+
+**Where tags live.** On the Jellyfin server, in the item's
+normal `Tags` metadata field — the same field the metadata
+editor edits and the "Tags:" line under the overview shows.
+Nothing is stored in the browser, so every device sees the same
+tags, and Jellyfin's own tag pages and Filter → Tags work with
+them out of the box.
+
+- Tag list: `GET /Items/Filters` (every tag in the library).
+- Item's tags: `GET /Users/{userId}/Items/{id}` when the dropdown
+  opens, and again before every save, so two quick taps never
+  overwrite each other (saves also run one at a time).
+- Save: `POST /Items/{id}` with the fresh item, new `Tags`, and
+  `Tags` added to `LockedFields`. The lock keeps a "replace all
+  metadata" refresh from wiping hand-picked tags. `People` is left
+  out of the payload because sending it back reorders the cast.
+- Tag names are trimmed and compared case-insensitively, so
+  "christmas" picks the existing "Christmas" instead of making a
+  second tag.
+
+**Server behavior to know about (upstream, not ours).** When you
+tag a *show*, Jellyfin (checked in 10.11.3) copies it onto its seasons
+and episodes (and removing it from the show removes it from them).
+It skips any season/episode whose `Tags` field is locked — and this
+feature locks an episode's tags the first time you tag it. So:
+tag the show only if you want every episode in that tag; for
+"just the Christmas episodes," tag the episodes.
+
+**Who sees the button.** Only users who can edit metadata
+(admins), and only on taggable types (series, season, episode,
+movie, collection, music video, video). Jellyfin rejects tag
+edits from anyone else, so the button is hidden rather than
+broken for them.
+
+**Files.** All inside `=====BEGIN/END HOMELAB TAGS=====` markers:
+
+- `src/components/homelabTags/` — `tagApi.ts` (server calls),
+  `tagUtils.ts` (+ tests), `tagPicker.ts` / `.scss` (dropdown).
+- `src/elements/emby-tagbutton/emby-tagbutton.js` — the button.
+- `src/controllers/itemDetails/index.{html,js}` — button next to
+  the heart; turns on row buttons for the episode list; refreshes
+  the "Tags:" line after a change.
+- `src/components/listview/listview.js` — row button, opt-in via
+  `homelabTagButton: true`, so other lists are unchanged.
+
+The dropdown's helper text is English-only on purpose: adding keys
+to `src/strings/*.json` would mean fork edits in upstream files
+that can't carry marker comments.
+
 ## Why `rfc3986Encode` (not `encodeURIComponent`)
 
 `make-infuse-url.sh` uses `jq @uri` which encodes every char

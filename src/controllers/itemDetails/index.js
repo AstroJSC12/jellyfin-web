@@ -45,6 +45,9 @@ import 'elements/emby-checkbox/emby-checkbox';
 import 'elements/emby-button/emby-button';
 import 'elements/emby-playstatebutton/emby-playstatebutton';
 import 'elements/emby-ratingbutton/emby-ratingbutton';
+// =====BEGIN HOMELAB TAGS=====
+import 'elements/emby-tagbutton/emby-tagbutton';
+// =====END HOMELAB TAGS=====
 import 'elements/emby-scroller/emby-scroller';
 import 'elements/emby-select/emby-select';
 
@@ -397,6 +400,14 @@ function reloadUserDataButtons(page, item) {
             btnUserRating.setItem(null);
         }
     }
+
+    // =====BEGIN HOMELAB TAGS=====
+    // The tag button hides itself unless the item type is taggable and
+    // the user may edit metadata (see emby-tagbutton.js).
+    for (const btnHomelabTags of page.querySelectorAll('.btnHomelabTags')) {
+        btnHomelabTags.setItem(item);
+    }
+    // =====END HOMELAB TAGS=====
 }
 
 function getArtistLinksHtml(artists, serverId, context) {
@@ -1369,6 +1380,9 @@ function renderChildren(page, item) {
                     items: result.Items,
                     showIndexNumber: false,
                     enableOverview: true,
+                    // =====BEGIN HOMELAB TAGS=====
+                    homelabTagButton: true,
+                    // =====END HOMELAB TAGS=====
                     enablePlayedButton: !layoutManager.mobile,
                     infoButton: !layoutManager.mobile,
                     imageSize: 'large',
@@ -2020,6 +2034,17 @@ export default function (view, params) {
         const apiClient = getApiClient();
 
         self._unmount = [];
+
+        // =====BEGIN HOMELAB TAGS=====
+        // Keep the "Tags: …" line under the overview in sync with the
+        // tags dropdown without reloading the page.
+        view.addEventListener('homelabtagschanged', e => {
+            if (currentItem && e.detail.itemId === currentItem.Id) {
+                currentItem.Tags = e.detail.tags;
+                renderTags(view, currentItem);
+            }
+        });
+        // =====END HOMELAB TAGS=====
 
         bindAll(view, '.btnPlay', 'click', onPlayClick);
         bindAll(view, '.btnReplay', 'click', onPlayClick);

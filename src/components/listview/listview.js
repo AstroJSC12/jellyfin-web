@@ -22,6 +22,9 @@ import cardBuilder from '../cardbuilder/cardBuilder';
 
 import './listview.scss';
 import '../../elements/emby-ratingbutton/emby-ratingbutton';
+// =====BEGIN HOMELAB TAGS=====
+import '../../elements/emby-tagbutton/emby-tagbutton';
+// =====END HOMELAB TAGS=====
 import '../../elements/emby-playstatebutton/emby-playstatebutton';
 
 function getIndex(item, options) {
@@ -475,6 +478,12 @@ export function getListViewHtml(options) {
                 if (itemHelper.canRate(item) && options.enableRatingButton !== false) {
                     html += '<button is="emby-ratingbutton" type="button" class="listItemButton paper-icon-button-light" data-id="' + item.Id + '" data-serverid="' + item.ServerId + '" data-itemtype="' + item.Type + '" data-likes="' + likes + '" data-isfavorite="' + (userData.IsFavorite) + '"><span class="material-icons favorite" aria-hidden="true"></span></button>';
                 }
+
+                // =====BEGIN HOMELAB TAGS=====
+                if (options.homelabTagButton) {
+                    html += `<button is="emby-tagbutton" type="button" class="listItemButton paper-icon-button-light hide" data-id="${item.Id}" data-serverid="${item.ServerId}" data-itemtype="${item.Type}" data-itemname="${escapeHtml(item.Name || '')}" title="${globalize.translate('Tags')}"><span class="material-icons local_offer" aria-hidden="true"></span></button>`;
+                }
+                // =====END HOMELAB TAGS=====
             }
 
             if (options.moreButton !== false) {
