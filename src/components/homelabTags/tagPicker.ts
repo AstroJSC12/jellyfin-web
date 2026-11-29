@@ -6,6 +6,7 @@
 import type { Api } from '@jellyfin/sdk';
 import escapeHtml from 'escape-html';
 
+import confirm from 'components/confirm/confirm';
 import dialogHelper from 'components/dialogHelper/dialogHelper';
 import layoutManager from 'components/layoutManager';
 import toast from 'components/toast/toast';
@@ -31,14 +32,25 @@ const STRINGS = {
     more: (count: number) => `${count} more — keep typing to narrow the list.`,
     loading: 'Loading tags…',
     saveFailed: 'Could not save the tag. Please try again.',
-    loadFailed: 'Could not load the tag list.'
+    loadFailed: 'Could not load the tag list.',
+    confirmTitle: (add: boolean, isSeries: boolean) => `${add ? 'Add tag to' : 'Remove tag from'} this ${isSeries ? 'show' : 'season'}?`,
+    confirmTags: (tag: string, add: boolean, isSeries: boolean) => `Jellyfin will ${add ? 'copy' : 'remove'} the tag “${tag}” ${add ? 'to' : 'from'} ${isSeries ? 'all seasons and episodes' : 'all episodes'} of this ${isSeries ? 'show' : 'season'} whose Tags field is not locked.`,
+    confirmRatings: (isSeries: boolean) => `Saving also makes Jellyfin copy this ${isSeries ? 'show' : 'season'}’s Official Rating onto every ${isSeries ? 'season and episode' : 'episode'} that does not have Official Rating locked, and always copy its Custom Rating onto every ${isSeries ? 'season and episode' : 'episode'}. This can overwrite episode-level parental ratings.`,
+    confirmAdd: 'Add tag',
+    confirmRemove: 'Remove tag'
 };
+
+// Saving a Series or Season (POST /Items/{id}) makes the server's
+// ItemUpdateController push tag and rating changes down to its children.
+// There is no tags-only API, so ask first.
+const INHERITING_TYPES = new Set(['Series', 'Season']);
 
 export interface TagPickerOptions {
     api: Api;
     userId: string;
     itemId: string;
     itemName?: string | null;
+    itemType?: string | null;
     itemTags?: string[] | null;
     positionTo?: Element | null;
     onChange?: (tags: string[]) => void;
@@ -190,6 +202,31 @@ export function show(options: TagPickerOptions): Promise<string[]> {
             .catch(err => console.error('[HomelabTags] failed to reload item tags', err));
     }
 
+    function confirmInheritance(tag: string, add: boolean): Promise<void> {
+        if (!options.itemType || !INHERITING_TYPES.has(options.itemType)) {
+            return Promise.resolve();
+        }
+        const isSeries = options.itemType === 'Series';
+        return confirm({
+            title: STRINGS.confirmTitle(add, isSeries),
+            text: `<p>${escapeHtml(STRINGS.confirmTags(tag, add, isSeries))}</p>`
+                + `<p>${escapeHtml(STRINGS.confirmRatings(isSeries))}</p>`,
+            confirmText: add ? STRINGS.confirmAdd : STRINGS.confirmRemove,
+            primary: add ? undefined : 'delete'
+        });
+    }
+
+    // Cancel sends nothing to the server.
+    function changeTag(tag: string, add: boolean, onConfirmed?: () => void) {
+        confirmInheritance(tag, add)
+            .then(() => {
+                onConfirmed?.();
+                save(tag, add);
+            }, () => {
+                render();
+            });
+    }
+
     function createFromQuery() {
         const name = normalizeTag(input.value);
         if (!name) {
@@ -197,15 +234,14 @@ export function show(options: TagPickerOptions): Promise<string[]> {
         }
         // Reuse an existing tag's spelling ("christmas" → "Christmas").
         const existing = findTag(allTags, name) || findTag(itemTags, name);
-        input.value = '';
-        if (existing) {
-            if (!hasTag(itemTags, existing)) {
-                save(existing, true);
-            } else {
-                render();
-            }
+        const clearInput = () => {
+            input.value = '';
+        };
+        if (existing && hasTag(itemTags, existing)) {
+            clearInput();
+            render();
         } else {
-            save(name, true);
+            changeTag(existing || name, true, clearInput);
         }
     }
 
@@ -221,7 +257,7 @@ export function show(options: TagPickerOptions): Promise<string[]> {
         }
         const tag = row.getAttribute('data-tag');
         if (tag != null) {
-            save(tag, !hasTag(itemTags, tag));
+            changeTag(tag, !hasTag(itemTags, tag));
         }
     });
 

@@ -57,6 +57,7 @@ function onClick(e) {
             userId: apiClient.getCurrentUserId(),
             itemId,
             itemName: button.getAttribute('data-itemname'),
+            itemType: button.getAttribute('data-itemtype'),
             itemTags: button.homelabTags,
             positionTo: button,
             onChange: tags => {

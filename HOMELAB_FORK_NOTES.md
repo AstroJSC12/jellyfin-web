@@ -320,6 +320,11 @@ rating onto its episodes on every save: `CustomRating` always,
 built-in metadata editor does the same. Tagging a show or season
 therefore resets episode ratings to the show's.
 
+Because there is no tags-only API, adding or removing a tag on a
+show or season first asks for confirmation and spells out both
+effects. Cancel sends nothing to the server. Episode (and movie,
+etc.) tagging saves without asking, since nothing inherits from it.
+
 **Who sees the button.** Only users who can edit metadata
 (admins), and only on taggable types (series, season, episode,
 movie, collection, music video, video). Jellyfin rejects tag
