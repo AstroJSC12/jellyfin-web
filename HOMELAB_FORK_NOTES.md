@@ -325,6 +325,32 @@ show or season first asks for confirmation and spells out both
 effects. Cancel sends nothing to the server. Episode (and movie,
 etc.) tagging saves without asking, since nothing inherits from it.
 
+**"my:" tags vs. imported tags (2026-11-30).** Jeff's library has
+2,000+ tags that came in from TMDB keywords and NFO files, so his
+own tags got lost in the list and the dropdown was slow to open on
+the iPhone. His own tags now start with a marker, `my:` (the
+`MY_TAG_MARKER` constant in `tagUtils.ts`; change it there).
+
+- By default the dropdown lists only tags starting with `my:`
+  (any case, so `My:Christmas` counts), plus whatever tags the
+  item already has, so an imported tag can still be unticked. A
+  tag you untick stays listed until the dropdown closes, so a
+  mis-tap can be undone.
+- A "Show all tags" checkbox lists every tag on the server. It
+  starts unticked every time the dropdown opens.
+- Creating a tag with "Show all tags" off adds the marker:
+  typing "Christmas" offers “Create tag “my:Christmas”” (or picks
+  an existing `my:Christmas`). With it on, the tag is created
+  exactly as typed.
+- Names always show in full, marker included, so they match
+  Jellyfin's own Filter → Tags list.
+- Speed: the `my:` tags are picked out of the server list once
+  when the dropdown loads, so typing only searches those.
+  `mergeTags` used to compare every tag with every other tag
+  (about 2 million comparisons for 2,000 tags) on each keystroke;
+  it now does one pass. Still one `/Items/Filters` call per open,
+  and still at most `MAX_VISIBLE_TAGS` rows drawn.
+
 **Who sees the button.** Only users who can edit metadata
 (admins), and only on taggable types (series, season, episode,
 movie, collection, music video, video). Jellyfin rejects tag
