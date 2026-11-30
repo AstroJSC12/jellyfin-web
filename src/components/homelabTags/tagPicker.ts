@@ -2,7 +2,8 @@
 // The tags dropdown opened by the tag button (emby-tagbutton) beside the
 // favorite heart. Lets you search existing tags, tick/untick them on the
 // item, and create a new one. Every tick saves to the Jellyfin server
-// right away (see tagApi.ts).
+// right away (see tagApi.ts). By default only tags starting with
+// MY_TAG_MARKER are listed; "Show all tags" reveals the full server list.
 import type { Api } from '@jellyfin/sdk';
 import escapeHtml from 'escape-html';
 
@@ -14,9 +15,10 @@ import globalize from 'lib/globalize';
 import dom from 'utils/dom';
 
 import { fetchAllTags, fetchItemTags, setItemTag } from './tagApi';
-import { MAX_VISIBLE_TAGS, canCreateTag, filterTags, findTag, hasTag, mergeTags, normalizeTag, removeTag } from './tagUtils';
+import { MAX_VISIBLE_TAGS, MY_TAG_MARKER, canCreateTag, filterTags, findTag, hasTag, isMyTag, mergeTags, newTagName, removeTag } from './tagUtils';
 
 import 'elements/emby-button/emby-button';
+import 'elements/emby-checkbox/emby-checkbox';
 import 'elements/emby-input/emby-input';
 import 'components/listview/listview.scss';
 import 'material-design-icons-iconfont';
@@ -28,6 +30,8 @@ const STRINGS = {
     search: 'Search or create a tag',
     create: (name: string) => `Create tag “${name}”`,
     empty: 'No tags yet. Type a name to create one.',
+    emptyMine: `No “${MY_TAG_MARKER}” tags yet. Type a name to create one.`,
+    showAll: 'Show all tags',
     noMatch: 'No matching tags.',
     more: (count: number) => `${count} more — keep typing to narrow the list.`,
     loading: 'Loading tags…',
@@ -112,10 +116,28 @@ function getCreateRowHtml(name: string) {
 export function show(options: TagPickerOptions): Promise<string[]> {
     const { api, userId, itemId } = options;
 
-    let itemTags: string[] = [...(options.itemTags || [])];
+    let itemTags: string[] = [];
+    // Tags the item has had while the picker is open. They stay listed
+    // after an untick even without the marker, so a mis-tap can be undone.
+    let keepTags: string[] = [];
     let allTags: string[] = [];
+    // allTags filtered to the marker once, so typing only searches these.
+    let myTags: string[] = [];
+    let showAll = false;
     let loaded = false;
     let pendingSaves = 0;
+
+    function setItemTags(tags: string[]) {
+        itemTags = tags;
+        keepTags = mergeTags(keepTags, tags);
+    }
+
+    function setAllTags(tags: string[]) {
+        allTags = tags;
+        myTags = tags.filter(isMyTag);
+    }
+
+    setItemTags([...(options.itemTags || [])]);
 
     const dlg = dialogHelper.createDialog({
         removeOnClose: true,
@@ -134,6 +156,9 @@ export function show(options: TagPickerOptions): Promise<string[]> {
         + '<div class="homelabTagPicker-search">'
         + `<input is="emby-input" type="text" class="homelabTagPicker-input" label="" placeholder="${escapeHtml(STRINGS.search)}" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="${escapeHtml(STRINGS.search)}" />`
         + '</div>'
+        + '<div class="homelabTagPicker-toggle">'
+        + `<label><input type="checkbox" is="emby-checkbox" class="homelabTagPicker-showAll" /><span>${escapeHtml(STRINGS.showAll)}</span></label>`
+        + '</div>'
         + '<div class="homelabTagPicker-list scrollY"></div>'
         + '<div class="homelabTagPicker-footer">'
         + `<button is="emby-button" type="button" class="raised button-submit homelabTagPicker-done"><span>${escapeHtml(globalize.translate('ButtonOk'))}</span></button>`
@@ -141,16 +166,18 @@ export function show(options: TagPickerOptions): Promise<string[]> {
 
     const input = dlg.querySelector('.homelabTagPicker-input') as HTMLInputElement;
     const list = dlg.querySelector('.homelabTagPicker-list') as HTMLElement;
+    const showAllToggle = dlg.querySelector('.homelabTagPicker-showAll') as HTMLInputElement;
 
     function render() {
         const query = input.value;
         let html = '';
 
-        if (canCreateTag(allTags, itemTags, query)) {
-            html += getCreateRowHtml(normalizeTag(query));
+        const createName = newTagName(query, showAll);
+        if (createName && canCreateTag(allTags, itemTags, createName)) {
+            html += getCreateRowHtml(createName);
         }
 
-        const rows = filterTags(allTags, itemTags, query);
+        const rows = filterTags(showAll ? allTags : myTags, itemTags, query, { mineOnly: !showAll, keep: keepTags });
         for (const tag of rows.slice(0, MAX_VISIBLE_TAGS)) {
             html += getRowHtml(tag, hasTag(itemTags, tag));
         }
@@ -163,6 +190,8 @@ export function show(options: TagPickerOptions): Promise<string[]> {
                 note = STRINGS.loading;
             } else if (!allTags.length) {
                 note = STRINGS.empty;
+            } else if (!showAll && !myTags.length) {
+                note = STRINGS.emptyMine;
             }
             html = `<div class="homelabTagPicker-note secondary">${escapeHtml(note)}</div>`;
         }
@@ -171,9 +200,9 @@ export function show(options: TagPickerOptions): Promise<string[]> {
     }
 
     function save(tag: string, add: boolean) {
-        itemTags = add ? mergeTags(itemTags, [tag]) : removeTag(itemTags, tag);
+        setItemTags(add ? mergeTags(itemTags, [tag]) : removeTag(itemTags, tag));
         if (add) {
-            allTags = mergeTags(allTags, [tag]);
+            setAllTags(mergeTags(allTags, [tag]));
         }
         render();
         pendingSaves++;
@@ -184,7 +213,7 @@ export function show(options: TagPickerOptions): Promise<string[]> {
                 // Later taps may still be in flight; keep the optimistic
                 // list until the last save lands.
                 if (!pendingSaves) {
-                    itemTags = tags;
+                    setItemTags(tags);
                     render();
                 }
                 options.onChange?.(tags);
@@ -194,7 +223,7 @@ export function show(options: TagPickerOptions): Promise<string[]> {
                 console.error('[HomelabTags] failed to save tag', err);
                 toast(STRINGS.saveFailed);
                 return fetchItemTags(api, userId, itemId).then(tags => {
-                    itemTags = tags;
+                    setItemTags(tags);
                     render();
                     options.onChange?.(tags);
                 });
@@ -228,7 +257,8 @@ export function show(options: TagPickerOptions): Promise<string[]> {
     }
 
     function createFromQuery() {
-        const name = normalizeTag(input.value);
+        // With "Show all tags" off, "Christmas" becomes "my:Christmas".
+        const name = newTagName(input.value, showAll);
         if (!name) {
             return;
         }
@@ -262,6 +292,10 @@ export function show(options: TagPickerOptions): Promise<string[]> {
     });
 
     input.addEventListener('input', render);
+    showAllToggle.addEventListener('change', () => {
+        showAll = showAllToggle.checked;
+        render();
+    });
     input.addEventListener('keydown', e => {
         // isComposing: Enter that confirms an IME candidate is not a submit.
         if (e.key === 'Enter' && !e.isComposing) {
@@ -281,13 +315,13 @@ export function show(options: TagPickerOptions): Promise<string[]> {
     const itemTagsLoad = fetchItemTags(api, userId, itemId)
         .then(tags => {
             if (!pendingSaves) {
-                itemTags = tags;
+                setItemTags(tags);
             }
         });
 
     Promise.all([fetchAllTags(api, userId), itemTagsLoad])
         .then(([tags]) => {
-            allTags = tags;
+            setAllTags(tags);
         })
         .catch(err => {
             console.error('[HomelabTags] failed to load tags', err);
